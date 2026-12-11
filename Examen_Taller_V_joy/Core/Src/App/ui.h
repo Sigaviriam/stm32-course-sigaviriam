@@ -23,11 +23,6 @@ ui_mode_t ui_get_mode(void);
 void ui_set_mode(ui_mode_t mode);
 const char *ui_mode_name(ui_mode_t mode);
 
-/* Vista del modo señal: false = osciloscopio (2 canales con disparo), true = registrador que se desplaza (2.56 s).
-   También pasa al modo señal. */
-void ui_set_signal_view(bool roll);
-bool ui_get_signal_roll(void);
-
 /* Modo siguiente en el ciclo signal -> joystick -> color -> signal (el que usa SW y display toggle). */
 ui_mode_t ui_next_mode(ui_mode_t mode);
 
