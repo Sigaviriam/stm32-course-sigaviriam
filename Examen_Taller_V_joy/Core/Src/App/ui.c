@@ -23,6 +23,7 @@
 #define TRACE_HEIGHT     21
 #define TRACE1_Y         20
 #define TRACE2_Y         43
+#define FREQ_MIN_SWING   400U  /* Amplitud mínima (unos 0.32 V) para mostrar la frecuencia en pantalla. */
 #define FLAT_THRESHOLD   100U  /* Si max - min es menor, la señal se considera plana y no se busca disparo. */
 
 /* Modo joystick: el rectángulo rodea el área del punto (3 x 3 píxeles) con 1 píxel de margen por lado. */
@@ -62,6 +63,7 @@ static void draw_status(void);
 static void draw_signal(void);
 static void draw_trace(const uint16_t *data, uint16_t first, int16_t top, uint16_t min, uint16_t max);
 static void draw_freq(int16_t top, uint32_t hz);
+static uint16_t find_trigger(const uint16_t *data);
 static void draw_joystick(void);
 static void update_color(void);
 static void draw_color(void);
@@ -245,47 +247,55 @@ static void draw_status(void)
 static void draw_signal(void)
 {
     uint32_t frame = 0U;
-    uint16_t first = 0U;
-    uint16_t min = 4095U;
-    uint16_t max = 0U;
+    adc_stats_t st;
 
     if (!adc_acq_copy_latest(samples1, samples2, ADC_ACQ_SAMPLES, &frame)) {
         oled_text(20, 38, "NO ADC DATA");
         return;
     }
 
-    /* Nivel medio del canal 1 como referencia del disparo por software. */
+    /* Cada canal tiene su propio disparo: así dos señales de frecuencias distintas se ven quietas a la vez. */
+    draw_trace(samples1, find_trigger(samples1), TRACE1_Y, 0U, 4095U);
+    draw_trace(samples2, find_trigger(samples2), TRACE2_Y, 0U, 4095U);
+
+    /* Frecuencia de cada canal sobre sus 512 muestras, con el mismo cálculo que adc status.
+       Solo se muestra con una amplitud real; un pin al aire capta ruido que daría una frecuencia falsa. */
+    adc_stats_compute(samples1, ADC_ACQ_SAMPLES, adc_acq_get_rate(), &st);
+    draw_freq(TRACE1_Y, ((uint32_t)(st.max - st.min) >= FREQ_MIN_SWING) ? st.freq_hz : 0U);
+    adc_stats_compute(samples2, ADC_ACQ_SAMPLES, adc_acq_get_rate(), &st);
+    draw_freq(TRACE2_Y, ((uint32_t)(st.max - st.min) >= FREQ_MIN_SWING) ? st.freq_hz : 0U);
+}
+
+
+static uint16_t find_trigger(const uint16_t *data)
+{
+    uint16_t min = 4095U;
+    uint16_t max = 0U;
+
+    /* Nivel medio de las primeras 384 muestras como referencia del disparo por software. */
     for (uint16_t i = 0U; i < COPY_SAMPLES; i++) {
-        if (samples1[i] < min) {
-            min = samples1[i];
+        if (data[i] < min) {
+            min = data[i];
         }
-        if (samples1[i] > max) {
-            max = samples1[i];
+        if (data[i] > max) {
+            max = data[i];
         }
     }
-    if ((uint32_t)(max - min) >= (uint32_t)FLAT_THRESHOLD) {
+    /* Señal plana: se dibuja desde el principio, sin disparo. */
+    if ((uint32_t)(max - min) < (uint32_t)FLAT_THRESHOLD) {
+        return 0U;
+    }
+    {
         uint16_t mid = (uint16_t)((min + max) / 2U);
 
-        /* Primer cruce ascendente por mid; ambos canales se alinean con el mismo índice (se muestrean en el mismo disparo). */
+        /* Primer cruce ascendente por mid dentro de las primeras 256; quedan 128 muestras para dibujar desde ahí. */
         for (uint16_t i = 1U; i < TRIGGER_RANGE; i++) {
-            if ((samples1[i - 1U] < mid) && (samples1[i] >= mid)) {
-                first = i;
-                break;
+            if ((data[i - 1U] < mid) && (data[i] >= mid)) {
+                return i;
             }
         }
     }
-
-    /* Cada traza usa su propia escala vertical para llenar su franja de 21 filas. */
-    draw_trace(samples1, first, TRACE1_Y, 0U, 4095U);
-    draw_trace(samples2, first, TRACE2_Y, 0U, 4095U);
-
-    /* Frecuencia del canal 1 (PA0) sobre las 512 muestras copiadas, con el mismo cálculo que adc status. */
-    {
-        adc_stats_t st;
-
-        adc_stats_compute(samples1, ADC_ACQ_SAMPLES, adc_acq_get_rate(), &st);
-        draw_freq(TRACE1_Y, st.freq_hz);
-    }
+    return 0U;
 }
 
 
