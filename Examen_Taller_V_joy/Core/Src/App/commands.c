@@ -44,6 +44,7 @@ static const char *const help_lines[] = {
     "  joy stream <on|off>     print X/Y every time they change",
     "  display                 show the OLED mode (in color mode also hue, saturation and RGB)",
     "  display <signal|joystick|color|toggle>  select the OLED mode (the joystick SW cycles them)",
+    "  display roll            signal mode as a scrolling recorder (2.56 s, for slow signals)",
 };
 
 #define HELP_LINES_LEN  (sizeof help_lines / sizeof help_lines[0])
@@ -552,13 +553,17 @@ static void cmd_display(const cmd_t *cmd, char *reply, size_t size)
                        oled_is_ok() ? "ok" : "not responding", (int)ax, (int)ay, (unsigned)c.hue,
                        (unsigned)c.saturation, (unsigned)c.r, (unsigned)c.g, (unsigned)c.b);
     } else if (cmd->argc == 0U) {
-        (void)snprintf(reply, size, "display: mode %s (OLED %s)", ui_mode_name(ui_get_mode()),
+        (void)snprintf(reply, size, "display: mode %s%s (OLED %s)", ui_mode_name(ui_get_mode()),
+                       ((ui_get_mode() == UI_MODE_SIGNAL) && ui_get_signal_roll()) ? " roll" : "",
                        oled_is_ok() ? "ok" : "not responding");
     } else if (cmd->argc != 1U) {
-        (void)snprintf(reply, size, "usage: display [signal|joystick|color|toggle]");
+        (void)snprintf(reply, size, "usage: display [signal|roll|joystick|color|toggle]");
     } else if (strcasecmp(cmd->argv[0], "signal") == 0) {
-        ui_set_mode(UI_MODE_SIGNAL);
+        ui_set_signal_view(false);
         (void)snprintf(reply, size, "ok: display mode signal (live ADC)");
+    } else if (strcasecmp(cmd->argv[0], "roll") == 0) {
+        ui_set_signal_view(true);
+        (void)snprintf(reply, size, "ok: display mode signal roll (one column every %u ms, 2.56 s on screen)", 20U);
     } else if (strcasecmp(cmd->argv[0], "joystick") == 0) {
         ui_set_mode(UI_MODE_JOYSTICK);
         (void)snprintf(reply, size, "ok: display mode joystick");
@@ -569,6 +574,6 @@ static void cmd_display(const cmd_t *cmd, char *reply, size_t size)
         ui_set_mode(ui_next_mode(ui_get_mode()));
         (void)snprintf(reply, size, "ok: display mode %s", ui_mode_name(ui_get_mode()));
     } else {
-        (void)snprintf(reply, size, "usage: display [signal|joystick|color|toggle]");
+        (void)snprintf(reply, size, "usage: display [signal|roll|joystick|color|toggle]");
     }
 }

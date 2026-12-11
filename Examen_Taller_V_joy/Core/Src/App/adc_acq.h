@@ -67,6 +67,10 @@ bool adc_acq_joy_read(uint16_t *x, uint16_t *y);
 /* Copia coherente de las primeras count muestras (máx. 512) de cada canal; devuelve en *frame el número de bloque. */
 bool adc_acq_copy_latest(uint16_t *dst1, uint16_t *dst2, uint16_t count, uint32_t *frame);
 
+/* Promedio de las últimas n parejas que el DMA ya escribió (máx. 32), sin esperar a que se complete el bloque;
+   false si no hay captura continua. */
+bool adc_acq_latest(uint16_t *v1, uint16_t *v2, uint16_t n);
+
 /* Texto del estado para los mensajes. */
 const char *adc_acq_state_name(adc_state_t state);
 

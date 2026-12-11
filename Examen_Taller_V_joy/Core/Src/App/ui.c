@@ -1,5 +1,6 @@
 
 #include <stdio.h>
+#include <string.h>
 #include "stm32f4xx_hal.h"
 #include "ui.h"
 #include "oled.h"
@@ -7,6 +8,7 @@
 #include "adc_acq.h"
 #include "ws2812.h"
 #include "joystick.h"
+#include "adc_stats.h"
 
 /* Distribución vertical de la pantalla de 128 x 64. */
 #define HEADER_Y         0     /* Fecha y hora. */
@@ -43,6 +45,13 @@
 #define RENDER_SIGNAL_MS     100U
 #define RENDER_JOYSTICK_MS   50U
 
+/* Vista roll (registrador): una columna nueva cada 20 ms, así las 128 columnas cubren 2.56 s y se ven movimientos lentos. */
+#define ROLL_COLUMNS     128U
+#define ROLL_STEP_MS     20U
+#define ROLL_AVERAGE     8U    /* Parejas promediadas en cada columna para quitar el ruido del potenciómetro. */
+#define FREQ_HOLD_MS     3000U  /* La última frecuencia válida se sigue mostrando este tiempo tras perder la señal. */
+#define ROLL_RATE_X10    (10000U / ROLL_STEP_MS)   /* 50 Hz de columnas, en décimas: la frecuencia sale en décimas de Hz. */
+
 static ui_mode_t mode = UI_MODE_SIGNAL;
 static bool ready = false;
 static ds1307_time_t clock_data;
@@ -54,10 +63,22 @@ static uint16_t samples1[COPY_SAMPLES];
 static uint16_t samples2[COPY_SAMPLES];
 static color_wheel_t color;          /* Último color enviado a la tira en el modo color. */
 static bool color_valid = false;     /* false obliga a enviar el próximo color aunque no haya cambiado. */
+static bool roll_view = false;       /* En el modo señal: false = osciloscopio con disparo, true = registrador continuo. */
+static uint16_t roll1[ROLL_COLUMNS];
+static uint16_t roll2[ROLL_COLUMNS];
+static uint16_t roll_head = 0U;      /* Posición donde entra la próxima columna (la más antigua del anillo). */
+static bool roll_empty = true;
+static uint32_t last_roll_ms = 0U;
+static uint32_t freq_held[2];        /* Última frecuencia válida de cada canal, en décimas de Hz. */
+static uint32_t freq_held_ms[2];     /* Cuándo se midió. */
 
 static void draw_header(void);
 static void draw_status(void);
 static void draw_signal(void);
+static void roll_sample(void);
+static void draw_roll(void);
+static void draw_dotted_mid(int16_t top);
+static void draw_freq(uint8_t ch, int16_t top, uint32_t hz_x10);
 static void draw_trace(const uint16_t *data, uint16_t first, int16_t top, uint16_t min, uint16_t max);
 static void draw_joystick(void);
 static void update_color(void);
@@ -101,6 +122,22 @@ void ui_set_mode(ui_mode_t new_mode)
         (void)adc_acq_start_live();
     }
     last_render_ms = HAL_GetTick() - RENDER_SIGNAL_MS;   /* Redibuja enseguida. */
+}
+
+
+void ui_set_signal_view(bool roll)
+{
+    roll_view = roll;
+    roll_empty = true;
+    freq_held[0] = 0U;   /* Al cambiar de vista no se arrastra la medida de la otra escala de tiempo. */
+    freq_held[1] = 0U;   /* El registro empieza de nuevo con el valor actual. */
+    ui_set_mode(UI_MODE_SIGNAL);
+}
+
+
+bool ui_get_signal_roll(void)
+{
+    return roll_view;
 }
 
 
@@ -162,6 +199,12 @@ void ui_poll(void)
         clock_ok = (clock_fails < RTC_MAX_FAILS);
     }
 
+    /* El registro se alimenta a ritmo fijo, aparte del redibujado (que tarda unos 100 ms por el bus I2C). */
+    if ((mode == UI_MODE_SIGNAL) && roll_view && ((now_ms - last_roll_ms) >= ROLL_STEP_MS)) {
+        last_roll_ms = now_ms;
+        roll_sample();
+    }
+
     if ((now_ms - last_render_ms) >= period_ms) {
         last_render_ms = now_ms;
         oled_clear();
@@ -172,6 +215,8 @@ void ui_poll(void)
         } else if (mode == UI_MODE_COLOR) {
             update_color();
             draw_color();
+        } else if (roll_view) {
+            draw_roll();
         } else {
             draw_signal();
         }
@@ -225,6 +270,8 @@ static void draw_status(void)
         oled_text(76, STATUS_Y, "JOYSTICK");
     } else if (mode == UI_MODE_COLOR) {
         oled_text(94, STATUS_Y, "COLOR");
+    } else if (roll_view) {
+        oled_text(80, STATUS_Y, "ROLL");
     } else {
         (void)snprintf(text, sizeof text, "ADC %luk", (unsigned long)(adc_acq_get_rate() / 1000U));
         oled_text(80, STATUS_Y, text);
@@ -271,6 +318,111 @@ static void draw_signal(void)
     /* Cada traza usa su propia escala vertical para llenar su franja de 21 filas. */
     draw_trace(samples1, first, TRACE1_Y, 0U, 4095U);
     draw_trace(samples2, first, TRACE2_Y, 0U, 4095U);
+
+    /* Frecuencia de cada canal sobre sus 512 muestras completas, con el mismo cálculo que adc status. */
+    {
+        adc_stats_t st[2];
+
+        if (adc_acq_get_stats(st)) {
+            draw_freq(0U, TRACE1_Y, st[0].freq_hz * 10U);
+            draw_freq(1U, TRACE2_Y, st[1].freq_hz * 10U);
+        }
+    }
+}
+
+
+static void roll_sample(void)
+{
+    uint16_t v1;
+    uint16_t v2;
+
+    if (!adc_acq_latest(&v1, &v2, ROLL_AVERAGE)) {
+        return;
+    }
+    /* Al empezar se llena todo el anillo con el primer valor: la traza arranca como una línea plana. */
+    if (roll_empty) {
+        for (uint16_t i = 0U; i < ROLL_COLUMNS; i++) {
+            roll1[i] = v1;
+            roll2[i] = v2;
+        }
+        roll_empty = false;
+    }
+    roll1[roll_head] = v1;
+    roll2[roll_head] = v2;
+    roll_head = (uint16_t)((roll_head + 1U) % ROLL_COLUMNS);
+}
+
+
+static void draw_roll(void)
+{
+    if (roll_empty) {
+        oled_text(20, 38, "NO ADC DATA");
+        return;
+    }
+    /* Se ordena el anillo de la columna más antigua (izquierda) a la más nueva (derecha). */
+    for (uint16_t i = 0U; i < ROLL_COLUMNS; i++) {
+        uint16_t k = (uint16_t)((roll_head + i) % ROLL_COLUMNS);
+
+        samples1[i] = roll1[k];
+        samples2[i] = roll2[k];
+    }
+    draw_dotted_mid(TRACE1_Y);
+    draw_dotted_mid(TRACE2_Y);
+    draw_trace(samples1, 0U, TRACE1_Y, 0U, 4095U);
+    draw_trace(samples2, 0U, TRACE2_Y, 0U, 4095U);
+
+    /* Las columnas son muestras a 50 Hz: pasando la frecuencia en décimas, el resultado sale en décimas de Hz. */
+    {
+        adc_stats_t st;
+
+        adc_stats_compute(samples1, ROLL_COLUMNS, ROLL_RATE_X10, &st);
+        draw_freq(0U, TRACE1_Y, st.freq_hz);
+        adc_stats_compute(samples2, ROLL_COLUMNS, ROLL_RATE_X10, &st);
+        draw_freq(1U, TRACE2_Y, st.freq_hz);
+    }
+}
+
+
+static void draw_dotted_mid(int16_t top)
+{
+    /* Referencia punteada en 1.65 V (2048): muestra hacia qué lado se mueve la señal. */
+    for (int16_t x = 0; x < (int16_t)OLED_WIDTH; x += 4) {
+        oled_pixel(x, (int16_t)(top + (TRACE_HEIGHT / 2)), true);
+    }
+}
+
+
+static void draw_freq(uint8_t ch, int16_t top, uint32_t hz_x10)
+{
+    char text[12];
+    int16_t width;
+    uint32_t now_ms = HAL_GetTick();
+
+    /* Si en esta ventana no hubo un periodo completo, se conserva unos segundos la última medida para poder leerla. */
+    if (hz_x10 != 0U) {
+        freq_held[ch] = hz_x10;
+        freq_held_ms[ch] = now_ms;
+    } else if ((freq_held[ch] != 0U) && ((now_ms - freq_held_ms[ch]) < FREQ_HOLD_MS)) {
+        hz_x10 = freq_held[ch];
+    } else {
+        freq_held[ch] = 0U;
+    }
+
+    /* Menos de 100 Hz con un decimal; hasta 10 kHz en Hz enteros; más arriba en kHz con un decimal. */
+    if (hz_x10 == 0U) {
+        (void)snprintf(text, sizeof text, "--Hz");
+    } else if (hz_x10 < 1000U) {
+        (void)snprintf(text, sizeof text, "%lu.%luHz", (unsigned long)(hz_x10 / 10U), (unsigned long)(hz_x10 % 10U));
+    } else if (hz_x10 < 100000U) {
+        (void)snprintf(text, sizeof text, "%luHz", (unsigned long)((hz_x10 + 5U) / 10U));
+    } else {
+        (void)snprintf(text, sizeof text, "%lu.%lukHz", (unsigned long)(hz_x10 / 10000U),
+                       (unsigned long)((hz_x10 / 1000U) % 10U));
+    }
+    /* Esquina superior derecha de la franja, con fondo apagado para que la traza no tape el texto. */
+    width = (int16_t)(6 * (int16_t)strlen(text));
+    oled_fill_rect((int16_t)(OLED_WIDTH - width - 1), top, (int16_t)(width + 1), 8, false);
+    oled_text((int16_t)(OLED_WIDTH - width), top, text);
 }
 
 

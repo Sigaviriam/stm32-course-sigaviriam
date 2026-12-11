@@ -330,6 +330,34 @@ bool adc_acq_copy_latest(uint16_t *dst1, uint16_t *dst2, uint16_t count, uint32_
 }
 
 
+bool adc_acq_latest(uint16_t *v1, uint16_t *v2, uint16_t n)
+{
+    uint32_t written;
+    uint32_t pos;
+    uint32_t sum1 = 0U;
+    uint32_t sum2 = 0U;
+
+    if (!initialized || (state != ADC_STATE_LIVE) || (n == 0U)) {
+        return false;
+    }
+    if (n > 32U) {
+        n = 32U;
+    }
+    /* NDTR cuenta las palabras que faltan en la vuelta actual; DMA_WORDS - NDTR es la siguiente posición a escribir.
+       Se redondea a par y se retrocede una pareja para no tomar un canal 1 cuyo canal 2 aún no llegó. */
+    written = DMA_WORDS - __HAL_DMA_GET_COUNTER(&hdma_adc1);
+    pos = (written & ~1UL) + DMA_WORDS;
+    for (uint16_t i = 0U; i < n; i++) {
+        pos -= 2U;
+        sum1 += dma_buf[pos % DMA_WORDS];
+        sum2 += dma_buf[(pos % DMA_WORDS) + 1U];
+    }
+    *v1 = (uint16_t)(sum1 / n);
+    *v2 = (uint16_t)(sum2 / n);
+    return true;
+}
+
+
 const char *adc_acq_state_name(adc_state_t s)
 {
     /* Texto usado en los mensajes de los comandos. */
