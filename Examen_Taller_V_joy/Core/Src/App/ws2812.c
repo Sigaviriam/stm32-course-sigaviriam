@@ -9,6 +9,9 @@
 #define RAMP_STEP_PCT    5U
 #define RAMP_PERIOD_MS   20U
 
+/* La tira se reenvía aunque no haya cambios: si un ruido en la línea de datos enciende algún LED, se corrige en menos de 250 ms. */
+#define REFRESH_MS       250U
+
 static TIM_HandleTypeDef htim3;
 static DMA_HandleTypeDef hdma_tim3_ch1;
 static uint16_t pulse_buf[WS2812_BUF_LEN];        /* Lo lee el DMA mientras dura la transferencia. */
@@ -16,6 +19,7 @@ static uint8_t colors[WS2812_LEDS][3];            /* Colores pedidos por el usua
 static uint8_t brightness_target = 50U;           /* Brillo pedido por el usuario. */
 static uint8_t brightness_now = 0U;               /* Brillo realmente aplicado; sube de a pasos hasta el pedido. */
 static uint32_t last_ramp_ms = 0U;
+static uint32_t last_send_ms = 0U;
 static bool dirty = true;                         /* Hay un cambio sin enviar a la tira. */
 static volatile bool busy = false;                /* Hay una transferencia DMA en curso. */
 static volatile bool done = false;                /* El DMA terminó y falta detener el timer desde el ciclo principal. */
@@ -133,8 +137,13 @@ void ws2812_poll(void)
         dirty = true;
     }
 
+    if ((now_ms - last_send_ms) >= REFRESH_MS) {
+        dirty = true;
+    }
+
     /* Solo se inicia una transferencia nueva cuando la anterior terminó. */
     if (dirty && !busy) {
+        last_send_ms = now_ms;
         ws2812_encode(colors, brightness_now, pulse_buf);
         busy = true;
         dirty = false;
@@ -168,7 +177,7 @@ void HAL_TIM_PWM_MspInit(TIM_HandleTypeDef *htim)
 
     gpio.Pin       = GPIO_PIN_6;
     gpio.Mode      = GPIO_MODE_AF_PP;
-    gpio.Pull      = GPIO_NOPULL;
+    gpio.Pull      = GPIO_PULLDOWN;   /* Mantiene la línea en bajo (reset de la tira) si el timer deja de manejarla. */
     gpio.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;   /* Flancos rápidos: la señal es de 800 kHz con pulsos de 0.4 us. */
     gpio.Alternate = GPIO_AF2_TIM3;
     HAL_GPIO_Init(GPIOA, &gpio);

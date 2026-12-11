@@ -110,6 +110,10 @@ ui_mode_t ui_get_mode(void)
 
 void ui_set_mode(ui_mode_t new_mode)
 {
+    /* El modo color es el único que maneja la tira por sí solo: al salir de él se apaga, para que no quede encendida en los otros modos. */
+    if ((mode == UI_MODE_COLOR) && (new_mode != UI_MODE_COLOR)) {
+        ws2812_set_all(0U, 0U, 0U);
+    }
     mode = new_mode;
     color_valid = false;   /* Al entrar al modo color la tira toma el color de inmediato. */
     if (mode != UI_MODE_SIGNAL) {
@@ -319,15 +323,13 @@ static void draw_signal(void)
     draw_trace(samples1, first, TRACE1_Y, 0U, 4095U);
     draw_trace(samples2, first, TRACE2_Y, 0U, 4095U);
 
-    /* Frecuencia de cada canal sobre las 512 muestras ya copiadas, con el mismo cálculo que adc status.
+    /* Frecuencia del canal 1 (PA0) sobre las 512 muestras ya copiadas, con el mismo cálculo que adc status.
        No se usa adc_acq_get_stats para no renovar cada 100 ms la copia que usan adc status y adc dump. */
     {
         adc_stats_t st;
 
         adc_stats_compute(samples1, ADC_ACQ_SAMPLES, adc_acq_get_rate(), &st);
         draw_freq(0U, TRACE1_Y, st.freq_hz * 10U);
-        adc_stats_compute(samples2, ADC_ACQ_SAMPLES, adc_acq_get_rate(), &st);
-        draw_freq(1U, TRACE2_Y, st.freq_hz * 10U);
     }
 }
 
@@ -372,14 +374,12 @@ static void draw_roll(void)
     draw_trace(samples1, 0U, TRACE1_Y, 0U, 4095U);
     draw_trace(samples2, 0U, TRACE2_Y, 0U, 4095U);
 
-    /* Las columnas son muestras a 50 Hz: pasando la frecuencia en décimas, el resultado sale en décimas de Hz. */
+    /* Solo el canal 1 (PA0). Las columnas son muestras a 50 Hz: pasando la frecuencia en décimas, el resultado sale en décimas de Hz. */
     {
         adc_stats_t st;
 
         adc_stats_compute(samples1, ROLL_COLUMNS, ROLL_RATE_X10, &st);
         draw_freq(0U, TRACE1_Y, st.freq_hz);
-        adc_stats_compute(samples2, ROLL_COLUMNS, ROLL_RATE_X10, &st);
-        draw_freq(1U, TRACE2_Y, st.freq_hz);
     }
 }
 
