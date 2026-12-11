@@ -59,8 +59,8 @@ static bool clock_ok = false;
 static uint8_t clock_fails = RTC_MAX_FAILS;   /* Arranca "sin datos" hasta la primera lectura buena. */
 static uint32_t last_rtc_ms = 0U;
 static uint32_t last_render_ms = 0U;
-static uint16_t samples1[COPY_SAMPLES];
-static uint16_t samples2[COPY_SAMPLES];
+static uint16_t samples1[ADC_ACQ_SAMPLES];   /* Bloque completo: el disparo usa las primeras 384 y la frecuencia las 512. */
+static uint16_t samples2[ADC_ACQ_SAMPLES];
 static color_wheel_t color;          /* Último color enviado a la tira en el modo color. */
 static bool color_valid = false;     /* false obliga a enviar el próximo color aunque no haya cambiado. */
 static bool roll_view = false;       /* En el modo señal: false = osciloscopio con disparo, true = registrador continuo. */
@@ -289,7 +289,7 @@ static void draw_signal(void)
     uint16_t min = 4095U;
     uint16_t max = 0U;
 
-    if (!adc_acq_copy_latest(samples1, samples2, COPY_SAMPLES, &frame)) {
+    if (!adc_acq_copy_latest(samples1, samples2, ADC_ACQ_SAMPLES, &frame)) {
         oled_text(20, 38, "NO ADC DATA");
         return;
     }
@@ -319,14 +319,15 @@ static void draw_signal(void)
     draw_trace(samples1, first, TRACE1_Y, 0U, 4095U);
     draw_trace(samples2, first, TRACE2_Y, 0U, 4095U);
 
-    /* Frecuencia de cada canal sobre sus 512 muestras completas, con el mismo cálculo que adc status. */
+    /* Frecuencia de cada canal sobre las 512 muestras ya copiadas, con el mismo cálculo que adc status.
+       No se usa adc_acq_get_stats para no renovar cada 100 ms la copia que usan adc status y adc dump. */
     {
-        adc_stats_t st[2];
+        adc_stats_t st;
 
-        if (adc_acq_get_stats(st)) {
-            draw_freq(0U, TRACE1_Y, st[0].freq_hz * 10U);
-            draw_freq(1U, TRACE2_Y, st[1].freq_hz * 10U);
-        }
+        adc_stats_compute(samples1, ADC_ACQ_SAMPLES, adc_acq_get_rate(), &st);
+        draw_freq(0U, TRACE1_Y, st.freq_hz * 10U);
+        adc_stats_compute(samples2, ADC_ACQ_SAMPLES, adc_acq_get_rate(), &st);
+        draw_freq(1U, TRACE2_Y, st.freq_hz * 10U);
     }
 }
 
