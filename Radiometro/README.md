@@ -40,3 +40,5 @@ cmake --build build/Debug
 ```
 
 o con la variable de entorno `CMSIS_ROOT`. Las carpetas `build/` no se guardan en git.
+
+Para retomar el trabajo con Claude Code (estado, pendientes, reglas de seguridad): ver [CONTEXTO_PROYECTO.md](CONTEXTO_PROYECTO.md).
