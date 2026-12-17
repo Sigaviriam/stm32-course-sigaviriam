@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radiómetro UV/IR · control remoto</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#12151b);--card:light-dark(#fff,#1c2029);--ink:light-dark(#1d2330,#e8eaef);--mut:light-dark(#5a6170,#9aa1ae);--btn:light-dark(#1d2330,#e8eaef);--btx:light-dark(#fff,#12151b)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:#1d2330;color:#fff;padding:14px 18px}h1{font-size:20px;margin:0}#est{font-size:13px;opacity:.8;margin-top:4px}
+main{max-width:720px;margin:0 auto;padding:16px;display:grid;gap:12px}
+.c{background:var(--card);border-radius:10px;padding:14px;box-shadow:0 1px 3px #0002}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.l{font-size:13px;color:var(--mut)}.v{font-size:26px;font-weight:600}.u{font-size:14px;color:var(--mut)}
+#nivel{border-left:8px solid #999}
+button{font:inherit;font-size:15px;min-height:44px;padding:9px 14px;margin:3px;border:0;border-radius:8px;background:var(--btn);color:var(--btx);cursor:pointer}
+button:disabled{opacity:.4}
+input[type=range]{width:100%;height:44px}
+input[type=password],input[type=text]{font-size:16px;padding:9px;border-radius:8px;border:1px solid var(--mut);background:var(--bg);color:var(--ink);width:100%}
+#log{font-size:14px;margin:8px 0 0;padding-left:18px}
+a{color:inherit}
+</style></head><body>
+<header><h1>Radiómetro UV/IR · control remoto</h1><div id="est">cargando…</div></header>
+<main>
+<section class="c">
+<div class="g">
+<div id="nivel"><div class="l">Nivel UV (máx. en 20 s)</div><div class="v" id="niv">–</div></div>
+<div><div class="l">Índice UV</div><div class="v" id="iuv">–</div></div>
+<div><div class="l">TOBJ</div><div class="v"><span id="tobj">–</span> <span class="u">°C</span></div></div>
+<div><div class="l">TAMB</div><div class="v"><span id="tamb">–</span> <span class="u">°C</span></div></div>
+<div><div class="l">q neta</div><div class="v"><span id="q">–</span> <span class="u">W/m²</span></div></div>
+<div><div class="l">Obturador</div><div class="v"><span id="obt">–</span> <span class="u">°</span></div></div>
+</div>
+<div class="l" style="margin-top:8px">Promedios de ThingSpeak (cada ~20 s). Gráficas completas: <a href="https://thingspeak.mathworks.com/channels/3622674" target="_blank" rel="noopener">canal público</a>.</div>
+</section>
+
+<section class="c" id="sclave">
+<label class="l" for="clave">Clave de control (te la da el dueño del radiómetro)</label>
+<div style="display:flex;gap:8px;margin-top:6px"><input type="password" id="clave" autocomplete="off"><button id="guardar">Guardar</button></div>
+</section>
+
+<section class="c">
+<div class="l" style="margin-bottom:6px">Control · llega al radiómetro en unos 3 a 6 s</div>
+<button data-a="silenciar">Silenciar buzzer</button>
+<button data-a="proteger">Modo protección</button>
+<button data-a="restablecer">Restablecer obturador</button>
+<div style="margin-top:10px">Apertura obturador: <b id="apv">100</b> %
+<input type="range" min="0" max="100" step="5" value="100" id="ap"></div>
+<div style="margin-top:6px">Buzzer automático: <button data-a="auto_on">Activar</button><button data-a="auto_off">Desactivar</button></div>
+<ol id="log" reversed></ol>
+</section>
+</main>
+<script>
+{
+const TB=58907, CANAL=3622674, API='https://api.thingspeak.com';
+const NIV=['Bajo','Moderado','Alto','Extremo'], COL=['#2e7d32','#f9a825','#ef6c00','#b00020'];
+const $=id=>document.getElementById(id);
+let clave='';
+try{clave=localStorage.getItem('tb_clave')||'';}catch(e){}
+function mostrarClave(){ $('sclave').style.display=clave?'none':''; document.querySelectorAll('button[data-a]').forEach(b=>b.disabled=!clave); $('ap').disabled=!clave; }
+$('guardar').addEventListener('click',()=>{ clave=$('clave').value.trim(); try{localStorage.setItem('tb_clave',clave);}catch(e){} mostrarClave(); });
+
+function n(v,d){ const x=parseFloat(v); return isNaN(x)?'—':x.toFixed(d); }
+async function datos(){
+  try{
+    const f=await (await fetch(API+'/channels/'+CANAL+'/feeds/last.json',{cache:'no-store'})).json();
+    const niv=parseInt(f.field2)||0, hace=Math.round((Date.now()-new Date(f.created_at))/1000);
+    $('niv').textContent=NIV[niv]||'–'; $('nivel').style.borderLeftColor=COL[niv]||'#999';
+    $('iuv').textContent=n(f.field1,1); $('tobj').textContent=n(f.field4,2); $('tamb').textContent=n(f.field5,2);
+    $('q').textContent=n(f.field6,1); $('obt').textContent=n(f.field7,1);
+    $('est').textContent=(hace<90?'En línea':'Sin datos recientes')+' · último dato hace '+(hace<120?hace+' s':Math.round(hace/60)+' min');
+  }catch(e){ $('est').textContent='Sin conexión con ThingSpeak'; }
+}
+
+function linea(txt){ const li=document.createElement('li'); li.textContent=txt; $('log').prepend(li); while($('log').children.length>6)$('log').lastChild.remove(); return li; }
+async function enviar(cmd){
+  const li=linea(cmd+' · enviando…');
+  try{
+    const body=new URLSearchParams({api_key:clave,command_string:cmd});
+    const r=await fetch(API+'/talkbacks/'+TB+'/commands.json',{method:'POST',body});
+    if(r.status===401||r.status===400){ li.textContent=cmd+' · clave incorrecta'; clave=''; try{localStorage.removeItem('tb_clave');}catch(e){} mostrarClave(); return; }
+    const c=await r.json(); if(!c.id) throw 0;
+    li.textContent=cmd+' · en cola, esperando al radiómetro…';
+    const t0=Date.now();
+    const mirar=async()=>{
+      try{
+        const k=await (await fetch(API+'/talkbacks/'+TB+'/commands/'+c.id+'.json?api_key='+encodeURIComponent(clave),{cache:'no-store'})).json();
+        if(k.executed_at){ li.textContent=cmd+' · recibido por el radiómetro ('+Math.round((Date.now()-t0)/1000)+' s)'; return; }
+      }catch(e){}
+      if(Date.now()-t0<60000) setTimeout(mirar,2000); else li.textContent=cmd+' · el radiómetro no lo ha recogido (¿está apagado o sin internet?)';
+    };
+    setTimeout(mirar,2000);
+  }catch(e){ li.textContent=cmd+' · no se pudo enviar'; }
+}
+document.querySelectorAll('button[data-a]').forEach(b=>b.addEventListener('click',()=>enviar(b.dataset.a)));
+$('ap').addEventListener('input',e=>$('apv').textContent=e.target.value);
+$('ap').addEventListener('change',e=>enviar('apertura '+e.target.value));
+
+mostrarClave(); datos(); setInterval(datos,15000);
+}
+</script>
+</body></html>

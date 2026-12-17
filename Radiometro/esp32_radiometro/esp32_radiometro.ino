@@ -66,6 +66,15 @@ static bool hay_ult = false;
 static uint32_t t_ult_ms = 0;
 static uint32_t lineas_ok = 0, lineas_malas = 0;
 
+// ---------------- Historial para las gráficas de la página ----------------
+// Un punto cada 2 s, 300 puntos = últimos 10 min. Se manda en /historia.
+#define HIST_N      300
+#define HIST_MS     2000
+struct PuntoHist { uint32_t t_s; float iuv, tobj, tamb; };
+static PuntoHist hist[HIST_N];
+static int hist_ini = 0, hist_cnt = 0;
+static uint32_t t_hist = 0;
+
 // ---------------- Ventana de promedio ----------------
 struct Acum {
   int n, n_ir, nivel_max;
@@ -180,6 +189,17 @@ static void proteccion(const Lectura &L) {
   mandar_apertura(ap_prot);
 }
 
+static void guardar_hist(const Lectura &L) {
+  if (hist_cnt > 0 && millis() - t_hist < HIST_MS) return;
+  t_hist = millis();
+  PuntoHist &p = hist[(hist_ini + hist_cnt) % HIST_N];
+  p.t_s = millis() / 1000;
+  p.iuv = L.iuv;
+  p.tobj = L.ir_ok ? L.tobj : NAN;
+  p.tamb = L.ir_ok ? L.tamb : NAN;
+  if (hist_cnt < HIST_N) hist_cnt++; else hist_ini = (hist_ini + 1) % HIST_N;
+}
+
 static void leer_nucleo() {
   static char buf[160];
   static size_t n = 0;
@@ -191,6 +211,7 @@ static void leer_nucleo() {
       if (n > 0 && parsear(buf, &L)) {
         ult = L; hay_ult = true; t_ult_ms = millis(); lineas_ok++;
         acumular(L);
+        guardar_hist(L);
         proteccion(L);
       } else if (n > 0) {
         lineas_malas++;
@@ -357,6 +378,13 @@ button.on{background:#b00020}#alarma{display:none;background:#b00020;color:#fff;
 <div class="c"><div class="l">Obturador</div><div class="v"><span id="obt">–</span> <span class="u">°</span></div></div>
 <div class="c"><div class="l">ThingSpeak</div><div class="v" style="font-size:16px" id="ts">–</div></div>
 </main>
+<section class="c" style="margin:0 16px 12px">
+<div class="l">Índice UV · últimos 10 min</div><canvas id="gu" style="width:100%;height:180px"></canvas>
+</section>
+<section class="c" style="margin:0 16px 12px">
+<div class="l">Temperaturas IR · últimos 10 min · <span style="color:#c62828">■ TOBJ</span> <span style="color:#1565c0">■ TAMB</span></div>
+<canvas id="gt" style="width:100%;height:180px"></canvas>
+</section>
 <section class="c" style="margin:0 16px 16px">
 <div class="l" style="margin-bottom:8px">Control (se envía a la Nucleo)</div>
 <button onclick="cmd('silenciar')">Silenciar buzzer</button>
@@ -385,6 +413,8 @@ async function act(){
    $('alarma').style.display=(d.nivel==3||d.buzzer)?'block':'none';
    $('bp').className=d.prot?'on':'';$('bp').textContent=d.prot?('Protección ON ('+d.ap_prot+' %)'):'Modo protección';
    if(!tocando&&!d.prot){$('ap').value=d.ap;$('apv').textContent=d.ap;}
+   const ah=Date.now();
+   if(!pts.length||ah-pts[pts.length-1].t>=2000){pts.push({t:ah,iuv:d.iuv,tobj:d.ir?d.tobj:null,tamb:d.ir?d.tamb:null});recortar();dibujar();}
   }
   $('ts').textContent=(d.ts_ok?'OK':'—')+' · en cola '+d.cola+' · env. '+d.env_ok+'/'+(d.env_ok+d.env_mal);
  }catch(e){$('est').textContent='Sin conexión con el ESP32';}
@@ -395,26 +425,128 @@ async function cmd(a,v){
  try{const r=await (await fetch('/cmd?accion='+a+(v!==undefined?'&v='+v:''),{method:'POST'})).json();
   $('cmdr').textContent=r.ok?('Enviado: '+r.cmd):('Error: '+r.error);}catch(e){$('cmdr').textContent='Sin conexión';}
 }
-setInterval(act,500);act();
+// ---- Gráficas: historial de 10 min (el ESP32 guarda un punto cada 2 s) ----
+const VENT=600000;let pts=[];
+function recortar(){const lim=Date.now()-VENT;while(pts.length&&pts[0].t<lim)pts.shift();}
+function lienzo(id){const c=$(id),r=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+ c.width=w*r;c.height=h*r;const g=c.getContext('2d');g.scale(r,r);return{g,w,h};}
+function grafica(id,series,ymin,ymax,bandas){
+ const {g,w,h}=lienzo(id),L=36,R=8,T=8,B=20,ahora=Date.now();
+ const X=t=>L+(t-(ahora-VENT))/VENT*(w-L-R),Y=v=>T+(1-(v-ymin)/(ymax-ymin))*(h-T-B);
+ g.clearRect(0,0,w,h);g.font='11px system-ui';
+ if(bandas)bandas.forEach(b=>{g.fillStyle=b.c;g.fillRect(L,Y(Math.min(b.hi,ymax)),w-L-R,Y(b.lo)-Y(Math.min(b.hi,ymax)));});
+ const paso=(ymax-ymin)>20?10:(ymax-ymin)>8?2:1;
+ for(let v=Math.ceil(ymin/paso)*paso;v<=ymax;v+=paso){g.strokeStyle='#e3e5ea';g.beginPath();g.moveTo(L,Y(v));g.lineTo(w-R,Y(v));g.stroke();
+  g.fillStyle='#5a6170';g.textAlign='right';g.fillText(v,L-4,Y(v)+4);}
+ g.textAlign='center';[10,8,6,4,2,0].forEach(m=>g.fillText(m?('-'+m+' min'):'ahora',X(ahora-m*60000),h-5));
+ series.forEach(s=>{g.strokeStyle=s.c;g.lineWidth=2;g.beginPath();let on=false;
+  pts.forEach(p=>{const v=p[s.k];if(v===null||v===undefined||isNaN(v)){on=false;return;}
+   if(!on){g.moveTo(X(p.t),Y(v));on=true;}else g.lineTo(X(p.t),Y(v));});g.stroke();});
+}
+function dibujar(){
+ const iu=pts.map(p=>p.iuv);const umax=Math.max(12,Math.ceil(Math.max(0,...iu)+1));
+ grafica('gu',[{k:'iuv',c:'#1d2330'}],0,umax,[{lo:0,hi:3,c:'#2e7d3222'},{lo:3,hi:6,c:'#f9a82533'},{lo:6,hi:11,c:'#ef6c0033'},{lo:11,hi:99,c:'#b0002033'}]);
+ const tv=[];pts.forEach(p=>{if(p.tobj!==null&&!isNaN(p.tobj))tv.push(p.tobj);if(p.tamb!==null&&!isNaN(p.tamb))tv.push(p.tamb);});
+ let tmin=tv.length?Math.floor(Math.min(...tv)-1):20,tmax=tv.length?Math.ceil(Math.max(...tv)+1):35;if(tmax-tmin<4){tmax+=2;tmin-=2;}
+ grafica('gt',[{k:'tobj',c:'#c62828'},{k:'tamb',c:'#1565c0'}],tmin,tmax);
+}
+async function historia(){
+ try{const h=await (await fetch('/historia',{cache:'no-store'})).json();const ah=Date.now();
+  pts=h.p.map(q=>({t:ah-(h.ahora-q[0])*1000,iuv:q[1],tobj:q[2],tamb:q[3]}));recortar();dibujar();}catch(e){}
+}
+window.addEventListener('resize',dibujar);
+historia().then(()=>{setInterval(act,500);act();});
 </script></body></html>)HTML";
 
-static void web_cmd() {
-  String a = server.arg("accion");
-  String c;
+// Acción de control (la usan la página local y el control remoto por TalkBack).
+// Devuelve "" si salió bien (c = lo que se hizo) o el texto del error.
+static String ejecutar_accion(const String &a, bool hay_v, long v, String &c) {
   if (a == "silenciar") { c = "s 0"; }
   else if (a == "auto_on") { c = "a 1"; }
   else if (a == "auto_off") { c = "a 0"; }
   else if (a == "proteger") { prot = true; ap_prot = ap_usuario; c = "(protección activada)"; }
   else if (a == "restablecer") { prot = false; mandar_apertura(ap_usuario); c = "p (apertura " + String(ap_usuario) + " %)"; }
   else if (a == "apertura") {
-    long v = server.arg("v").toInt();
-    if (!server.hasArg("v") || v < 0 || v > 100) { server.send(400, "application/json", "{\"ok\":false,\"error\":\"apertura 0-100\"}"); return; }
+    if (!hay_v || v < 0 || v > 100) return "apertura 0-100";
     ap_usuario = (int)v;
     if (prot) c = "(en protección: se aplica al restablecer)";
     else { mandar_apertura(ap_usuario); c = "p " + String(angulo_de(ap_usuario), 1); }
-  } else { server.send(400, "application/json", "{\"ok\":false,\"error\":\"accion desconocida\"}"); return; }
+  } else return "accion desconocida";
   if (c.length() && c[0] != '(' && c[0] != 'p') a_nucleo(c.c_str());
+  return "";
+}
+
+static void web_cmd() {
+  String c;
+  String err = ejecutar_accion(server.arg("accion"), server.hasArg("v"), server.arg("v").toInt(), c);
+  if (err.length()) { server.send(400, "application/json", "{\"ok\":false,\"error\":\"" + err + "\"}"); return; }
   server.send(200, "application/json", "{\"ok\":true,\"cmd\":\"" + c + "\"}");
+}
+
+// =====================================================================
+//  Control remoto: ThingSpeak TalkBack
+//  La página de control (control_remoto.html) pone comandos en la cola
+//  ("silenciar", "auto_on", "auto_off", "proteger", "restablecer", "apertura 60").
+//  Cada TB_MS el ESP32 saca el siguiente y lo ejecuta como si viniera de la página local.
+//  Los comandos con más de TB_VIEJO_S de antigüedad se descartan (por si el ESP32 estuvo apagado).
+// =====================================================================
+#define TB_MS        3000
+#define TB_VIEJO_S   120
+static uint32_t t_tb = 0;
+static uint32_t tb_ok = 0, tb_desc = 0;
+
+static time_t iso_a_epoch(const String &s) {   // "2026-12-17T18:44:21Z" (UTC)
+  struct tm g = {};
+  if (sscanf(s.c_str(), "%d-%d-%dT%d:%d:%d", &g.tm_year, &g.tm_mon, &g.tm_mday, &g.tm_hour, &g.tm_min, &g.tm_sec) != 6) return 0;
+  g.tm_year -= 1900; g.tm_mon -= 1;
+  // timegm no está en todas las versiones: días desde 1970 a mano
+  int y = g.tm_year + 1900, m = g.tm_mon + 1;
+  if (m <= 2) { y--; m += 12; }
+  long dias = 365L * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + g.tm_mday - 719469L;
+  return (time_t)(dias * 86400L + g.tm_hour * 3600L + g.tm_min * 60L + g.tm_sec);
+}
+
+static String campo_json(const String &js, const char *k) {   // valor de texto de "k":"..."
+  String pat = String("\"") + k + "\":\"";
+  int i = js.indexOf(pat);
+  if (i < 0) return "";
+  i += pat.length();
+  int f = js.indexOf('"', i);
+  return f < 0 ? "" : js.substring(i, f);
+}
+
+static void gestionar_talkback() {
+#ifdef TB_ID
+  if (WiFi.status() != WL_CONNECTED || millis() - t_tb < TB_MS) return;
+  t_tb = millis();
+  WiFiClientSecure cli;
+  cli.setInsecure();
+  HTTPClient http;
+  http.setTimeout(5000);
+  String url = "https://api.thingspeak.com/talkbacks/" + String(TB_ID) + "/commands/execute.json";
+  if (!http.begin(cli, url)) return;
+  http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+  int cod = http.POST("api_key=" + String(TB_KEY));
+  String r = http.getString();
+  http.end();
+  if (cod != 200) return;
+  String cmd = campo_json(r, "command_string");
+  if (!cmd.length()) return;   // cola vacía ("{}")
+  cmd.trim();
+  time_t creado = iso_a_epoch(campo_json(r, "created_at"));
+  if (hora_ok() && creado > 0 && time(nullptr) - creado > TB_VIEJO_S) {
+    tb_desc++;
+    Serial.printf("[TB] descartado por viejo: %s\n", cmd.c_str());
+    return;
+  }
+  int sp = cmd.indexOf(' ');
+  String a = sp < 0 ? cmd : cmd.substring(0, sp);
+  String v = sp < 0 ? "" : cmd.substring(sp + 1);
+  String c;
+  String err = ejecutar_accion(a, v.length() > 0, v.toInt(), c);
+  if (err.length()) Serial.printf("[TB] rechazado '%s': %s\n", cmd.c_str(), err.c_str());
+  else { tb_ok++; Serial.printf("[TB] remoto: %s -> %s\n", cmd.c_str(), c.c_str()); }
+#endif
 }
 
 static void web_raiz() { server.send_P(200, "text/html; charset=utf-8", PAGINA); }
@@ -436,6 +568,22 @@ static void web_datos() {
   server.send(200, "application/json", j);
 }
 
+static void web_historia() {
+  String s;
+  s.reserve(hist_cnt * 34 + 40);
+  s = "{\"ahora\":" + String(millis() / 1000) + ",\"p\":[";
+  char b[48];
+  for (int i = 0; i < hist_cnt; i++) {
+    const PuntoHist &p = hist[(hist_ini + i) % HIST_N];
+    if (isnan(p.tobj)) snprintf(b, sizeof(b), "%s[%lu,%.2f,null,null]", i ? "," : "", (unsigned long)p.t_s, p.iuv);
+    else snprintf(b, sizeof(b), "%s[%lu,%.2f,%.2f,%.2f]", i ? "," : "", (unsigned long)p.t_s, p.iuv, p.tobj, p.tamb);
+    s += b;
+  }
+  s += "]}";
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", s);
+}
+
 // =====================================================================
 void setup() {
   Serial.begin(115200);
@@ -451,6 +599,7 @@ void setup() {
 
   server.on("/", web_raiz);
   server.on("/datos", web_datos);
+  server.on("/historia", web_historia);
   server.on("/cmd", HTTP_POST, web_cmd);
   server.begin();
   t_ventana = millis();
@@ -461,6 +610,7 @@ void loop() {
   gestionar_wifi();
   server.handleClient();
   gestionar_thingspeak();
+  gestionar_talkback();
 
   static uint32_t t_log = 0;   // resumen por el monitor serie cada 5 s
   if (millis() - t_log > 5000) {

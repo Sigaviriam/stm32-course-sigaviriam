@@ -336,7 +336,9 @@ flash (probada 20 min con power bank: OK). Registros en `registros/`.
 > DeInit + liberación del bus (9 pulsos SCL + STOP) + Init, como mucho 1 vez/s → el MLX vuelve solo al
 > reconectarlo. Falta: mostrar en la OLED.
 
-> **Canal de ThingSpeak creado (16/12/2026):** "Radiometro UV-IR", Channel ID **3622674**, privado.
+> **Canal de ThingSpeak creado (16/12/2026):** "Radiometro UV-IR", Channel ID **3622674**. **Público desde 17/12/2026**
+> (a pedido del usuario): https://thingspeak.mathworks.com/channels/3622674 muestra las 8 gráficas sin cuenta.
+> La descripción del canal todavía dice "ESP32-C3" (no se cambió; el usuario no lo pidió).
 > Campos: 1 IUV, 2 Nivel UV (0-3), 3 A0 (mV), 4 TOBJ (C, calibrada), 5 TAMB (C), 6 q_neta (W/m2),
 > 7 Obturador (grados), 8 Alarma (0/1). La Write API Key la pega el usuario en el sketch (no guardarla aquí).
 
@@ -365,13 +367,37 @@ flash (probada 20 min con power bank: OK). Registros en `registros/`.
 > del core); se compila copiando a `%TEMP%\...\scratchpad\esp32_radiometro`. IUV se calcula en el ESP32 con
 > cero 160 mV (si se cambia `z` en la Nucleo, cambiar `UV_CERO` en el sketch).
 
-> **Comunicación ESP32 → STM32 HECHA (16/12/2026 noche, cargada en las dos placas, SIN PROBAR):** cable IO5 →
+> **Botones web PROBADOS (17/12/2026, 17:20–17:24, con fuente externa de 5 V para servos y buzzer, GND común):**
+> al principio no llegaba nada (cable IO5 → D9 mal puesto); el usuario lo arregló y desde las 17:20 cada `[CMD]` del
+> ESP32 aparece en la Nucleo como `>> ESP32: ...` en < 0,1 s. Slider → `p 62.0`, `p 40.0`, etc. y el obturador sigue;
+> Silenciar → `s 0`; buzzer automático → `a 1` / `a 0`; **modo protección con linterna** (Extremo): cerró 5 % por
+> lectura, 57,2° → 89° en ~7 s; Restablecer devuelve la apertura del slider. 0 líneas malas. Registro:
+> `registros/prueba_botones_web_2026-12-17.txt` (Nucleo + ESP32; el de antes del arreglo es `prueba_botones_2026-12-17.txt`). Falta: prueba de integración larga.
+>
+> **Control remoto por ThingSpeak TalkBack (17/12/2026, ESP32 CARGADO y probado):** TalkBack "Radiometro
+> control remoto", ID 58907 (la clave está solo en `secretos.h` como TB_ID/TB_KEY; no copiarla aquí). El ESP32
+> saca un comando cada 3 s (`gestionar_talkback()`) y lo ejecuta con `ejecutar_accion()`, la misma función de
+> la página local: `silenciar`, `auto_on`, `auto_off`, `proteger`, `restablecer`, `apertura N`. Descarta
+> comandos con más de 120 s de antigüedad. Prueba: `silenciar` puesto en la cola desde internet → `s 0` en la
+> Nucleo en 4 s. Página para el usuario remoto: `control_remoto/index.html` (lee el canal público y pide la
+> clave una vez; la guarda en localStorage). Las páginas de Claude (artefactos) no pueden hacer fetch a
+> ThingSpeak, por eso es un archivo aparte. **Publicada en GitHub Pages** (17/12/2026, a pedido del usuario):
+> https://sigaviriam.github.io/stm32-course-sigaviriam/ desde la rama `gh-pages` (solo tiene esa página; para
+> actualizarla, copiar `control_remoto/index.html` a esa rama y hacer push). La página no contiene la clave.
+>
+> **Gráficas en la página del ESP32 (17/12/2026, CARGADO y verificado en el iPhone: "se ven bien"):** el ESP32 guarda un
+> punto cada 2 s de los últimos 10 min (IUV, TOBJ, TAMB; 300 puntos) y lo sirve en `/historia`. La página dibuja en
+> canvas el IUV con bandas de color por nivel y TOBJ/TAMB, y agrega un punto cada 2 s. `guardar_hist()` va después
+> de las funciones que usan `Envio` (si va antes, el generador de prototipos de Arduino rompe la compilación).
+>
+> **Comunicación ESP32 → STM32 HECHA (16/12/2026 noche, cargada en las dos placas):** cable IO5 →
 > D9 (PC7, USART6 RX por interrupción). La Nucleo solo acepta del ESP32 `s`, `p` y `a` (lista ESP_PERMITIDOS) y
 > avisa `>> ESP32: <cmd>` en modo texto. Página web: sección Control con Silenciar, slider Apertura (0–100 %,
 > 100 % = 40°, 0 % = 89°), Modo protección (como OK alarma del VI: con IUV ≥ 3 cierra 5 % por lectura),
 > Restablecer y buzzer automático on/off. Endpoint `POST /cmd?accion=...&v=...`. **Mañana (17/12): probarlo
 > desde el iPhone** (slider 50 % → ~64,5°, 100 % → 40°, silenciar, protección con linterna, restablecer),
-> registrando la Nucleo en modo texto para ver las líneas `>> ESP32:`. Luego: prueba de integración con todo junto.
+> registrando la Nucleo en modo texto para ver las líneas `>> ESP32:`. **Cuando el usuario diga "ahora botones",
+> se refiere a esta prueba.** Luego: prueba de integración con todo junto.
 
 > **OLED HECHA (16/12/2026 noche):** 1,3" I2C SH1106 128x64 en I2C1 compartido con el MLX (PB8/PB9 en
 > paralelo, VCC a 3V3, dirección 0x3C/0x3D autodetectada). Muestra: título, IUV grande, nivel, TOBJ calibrada,
@@ -442,3 +468,6 @@ flash (probada 20 min con power bank: OK). Registros en `registros/`.
   si cambió el montaje.
 - Mantener el **blinky** (LD2 + PH1 cada 250 ms) en todo firmware nuevo: así sabe que el micro está vivo.
 - No hacer commit/push sin que el usuario lo pida.
+- **Puertos (acordado 17/12/2026):** COM3 (Nucleo) queda para LabVIEW. Claude monitorea por **COM6** (ESP32: resumen
+  cada 5 s + `[CMD]` de la web). Si necesita el texto detallado de la Nucleo (COM3), pedir antes al usuario que
+  detenga el VI, y soltar COM3 al terminar. No dejar registros de COM3 corriendo en segundo plano.
