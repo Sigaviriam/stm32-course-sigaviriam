@@ -1,0 +1,5 @@
+punto,T_ref_C,TOBJ_C,TOBJ_desv_C,TOBJ_u_media_C,TAMB_C,n,nota
+1,9.3,10.30,0.26,0.057,29.41,20,agua fria (empezo en 8.5; termometro leido despues de medir)
+2,26.9,26.78,0.07,0.015,29.44,20,agua ambiente
+3,44.5,44.74,0.39,0.087,29.97,20,agua tibia (termometro leido antes de medir)
+4,62.3,61.85,1.59,0.355,30.24,20,agua caliente (vapor, desviacion alta)

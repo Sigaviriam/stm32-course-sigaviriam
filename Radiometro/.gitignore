@@ -1,2 +1,5 @@
 # Carpetas de compilación (se regeneran con cmake)
 build/
+
+# Datos privados del ESP32 (Wi-Fi y Write API Key de ThingSpeak): NUNCA subir
+esp32_radiometro/secretos.h

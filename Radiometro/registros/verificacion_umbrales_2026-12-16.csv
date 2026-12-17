@@ -1,0 +1,82 @@
+﻿t_s,nivel,Y1Y0,A0_mV,adc,estado
+0.4,Alto,10,1227,Moderado o Alto,OK
+0.9,Moderado,01,1025,Moderado,OK
+1.4,Bajo,00,841,Bajo,OK
+1.9,Bajo,00,699,Bajo,OK
+2.4,Bajo,00,575,Bajo,OK
+2.9,Bajo,00,485,Bajo,OK
+3.3,Bajo,00,439,Bajo,OK
+3.8,Bajo,00,392,Bajo,OK
+4.4,Bajo,00,455,Bajo,OK
+4.8,Bajo,00,741,Bajo,OK
+5.3,Alto,10,1433,Alto o Extremo,OK
+5.8,Extremo,11,2162,Extremo,OK
+6.3,Extremo,11,3207,Extremo,OK
+6.8,Extremo,11,3295,Extremo,OK
+7.3,Extremo,11,2572,Extremo,OK
+7.8,Extremo,11,1744,Extremo,OK
+8.3,Alto,10,1337,Alto,OK
+8.8,Moderado,01,1080,Moderado,OK
+9.3,Bajo,00,843,Bajo,OK
+9.8,Bajo,00,700,Bajo,OK
+10.2,Bajo,00,579,Bajo,OK
+10.7,Bajo,00,466,Bajo,OK
+11.2,Bajo,00,474,Bajo,OK
+11.7,Bajo,00,662,Bajo,OK
+12.2,Moderado,01,1072,Moderado,OK
+12.7,Extremo,11,1764,Extremo,OK
+13.2,Extremo,11,2409,Extremo,OK
+13.6,Extremo,11,2751,Extremo,OK
+14.1,Extremo,11,2704,Extremo,OK
+14.7,Extremo,11,2405,Extremo,OK
+15.2,Extremo,11,1600,Extremo,OK
+15.6,Alto,10,1320,Alto,OK
+16.1,Moderado,01,1148,Moderado,OK
+16.6,Moderado,01,1087,Moderado,OK
+17.1,Bajo,00,858,Bajo,OK
+17.6,Bajo,00,645,Bajo,OK
+18.1,Bajo,00,536,Bajo,OK
+18.6,Bajo,00,483,Bajo,OK
+19.1,Bajo,00,508,Bajo,OK
+19.6,Bajo,00,675,Bajo,OK
+20.1,Moderado,01,971,Bajo o Moderado,OK
+20.5,Alto,10,1462,Alto o Extremo,OK
+21,Extremo,11,1957,Extremo,OK
+21.5,Extremo,11,2349,Extremo,OK
+22,Extremo,11,2715,Extremo,OK
+22.5,Extremo,11,3032,Extremo,OK
+23,Extremo,11,2429,Extremo,OK
+23.5,Extremo,11,1662,Extremo,OK
+24,Alto,10,1302,Alto,OK
+24.5,Alto,10,1248,Moderado o Alto,OK
+25,Moderado,01,1185,Moderado o Alto,OK
+25.4,Moderado,01,1041,Moderado,OK
+25.9,Moderado,01,971,Bajo o Moderado,OK
+26.5,Bajo,00,718,Bajo,OK
+26.9,Bajo,00,671,Bajo,OK
+27.4,Bajo,00,630,Bajo,OK
+27.9,Bajo,00,566,Bajo,OK
+28.4,Bajo,00,485,Bajo,OK
+28.9,Bajo,00,363,Bajo,OK
+29.4,Bajo,00,160,Bajo,OK
+29.9,Bajo,00,160,Bajo,OK
+30.4,Bajo,00,160,Bajo,OK
+30.9,Bajo,00,161,Bajo,OK
+31.4,Bajo,00,162,Bajo,OK
+31.9,Bajo,00,160,Bajo,OK
+32.3,Bajo,00,161,Bajo,OK
+32.8,Bajo,00,159,Bajo,OK
+33.3,Bajo,00,158,Bajo,OK
+33.8,Bajo,00,160,Bajo,OK
+34.3,Bajo,00,160,Bajo,OK
+34.8,Bajo,00,160,Bajo,OK
+35.3,Bajo,00,160,Bajo,OK
+35.8,Bajo,00,158,Bajo,OK
+36.2,Bajo,00,161,Bajo,OK
+36.7,Bajo,00,161,Bajo,OK
+37.2,Bajo,00,160,Bajo,OK
+37.7,Bajo,00,158,Bajo,OK
+38.2,Bajo,00,160,Bajo,OK
+38.8,Bajo,00,159,Bajo,OK
+39.2,Bajo,00,160,Bajo,OK
+39.7,Bajo,00,161,Bajo,OK

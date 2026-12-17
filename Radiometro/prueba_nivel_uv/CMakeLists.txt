@@ -54,3 +54,6 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE STM32F411xE)
+
+# libm después de los objetos (powf para el índice UV); el -lm de flags.cmake queda antes y no alcanza
+target_link_libraries(${PROJECT_NAME} PRIVATE m)
